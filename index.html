@@ -214,6 +214,13 @@
   flex-shrink: 0;
 }
 
+/* Cierre de circulación: símbolo triangular */
+.btnFiltro.cierre-filtro::before {
+  width: 0; height: 0; border-radius: 0; background: transparent;
+  border-left: 6px solid transparent; border-right: 6px solid transparent;
+  border-bottom: 12px solid currentColor;
+}
+
 /* Botón "Mostrar todos" */
 .btn-full {
   grid-column: span 2; 
@@ -423,10 +430,56 @@ canvas#graficoEstados {
   color:#611232;
 }
 
+
+/* Indicador de carga inicial del mapa */
+#mapLoading {
+  position: fixed;
+  inset: 0;
+  z-index: 20000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255,255,255,0.94);
+  font-family: 'Noto Sans', Arial, sans-serif;
+  transition: opacity .25s ease, visibility .25s ease;
+}
+#mapLoading.oculto { opacity: 0; visibility: hidden; pointer-events: none; }
+.map-loading-card {
+  min-width: 250px;
+  max-width: calc(100vw - 40px);
+  padding: 28px 32px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 5px 24px rgba(0,0,0,.16);
+  text-align: center;
+  color: #611232;
+}
+.map-loading-spinner {
+  width: 42px; height: 42px;
+  margin: 0 auto 16px;
+  border: 4px solid #eadde2;
+  border-top-color: #611232;
+  border-radius: 50%;
+  animation: mapSpin .85s linear infinite;
+}
+@keyframes mapSpin { to { transform: rotate(360deg); } }
+#mapLoadingText { margin: 0; font-size: 14px; font-weight: 700; }
+#mapLoadingDetail { display: block; margin-top: 7px; color: #666; font-size: 12px; }
+#mapLoading.error .map-loading-spinner { display: none; }
+#mapLoading.error .map-loading-card { border-top: 4px solid #C62828; }
+
 </style>
 
 </head>
 <body>
+
+  <div id="mapLoading" role="status" aria-live="polite">
+    <div class="map-loading-card">
+      <div class="map-loading-spinner" aria-hidden="true"></div>
+      <p id="mapLoadingText">Cargando mapa e información…</p>
+      <span id="mapLoadingDetail">Conectando con los servicios, puede tardar unos segundos.</span>
+    </div>
+  </div>
 
   <button id="toggleSidebar">☰</button>
   <div id="map"></div>
@@ -506,6 +559,10 @@ canvas#graficoEstados {
     Otro
   </button>
 
+  <button class="btnFiltro cierre-filtro" style="color:#D6A62C; border-color:#D6A62C;" onclick="filtrarIncidentes('cierredecirculacion')">
+    Cierre de circulación
+  </button>
+
   <button class="btnFiltro btn-full" style="color:#611232; border-color:#a57f2c;" onclick="filtrarIncidentes(null)">
     Mostrar todos
   </button>
@@ -553,9 +610,9 @@ canvas#graficoEstados {
 
 
 <!-- SCRIPT TURF -->
-  <script src="https://unpkg.com/@turf/turf@6/turf.min.js"></script>	
-  <script src="https://unpkg.com/leaflet@1.9.3/dist/leaflet.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://unpkg.com/@turf/turf@6/turf.min.js" onerror="document.getElementById('mapLoading').classList.add('error'); document.getElementById('mapLoadingText').textContent='No fue posible cargar todos los componentes'; document.getElementById('mapLoadingDetail').textContent='No se pudo cargar el componente geográfico (Turf).'"></script>	
+  <script src="https://unpkg.com/leaflet@1.9.3/dist/leaflet.js" onerror="document.getElementById('mapLoading').classList.add('error'); document.getElementById('mapLoadingText').textContent='No fue posible cargar todos los componentes'; document.getElementById('mapLoadingDetail').textContent='No se pudo cargar Leaflet, necesario para mostrar el mapa. Verifica tu conexión e inténtalo de nuevo.'"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" onerror="document.getElementById('mapLoading').classList.add('error'); document.getElementById('mapLoadingText').textContent='No fue posible cargar todos los componentes'; document.getElementById('mapLoadingDetail').textContent='No se pudo cargar el componente de conexión con la base de datos.'"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
  <div id="visorImagen" class="visor oculto">
@@ -564,6 +621,25 @@ canvas#graficoEstados {
 </div>
 <script>
 
+function actualizarCargaMapa(mensaje, detalle = '') {
+  const texto = document.getElementById('mapLoadingText');
+  const subtitulo = document.getElementById('mapLoadingDetail');
+  if (texto) texto.textContent = mensaje;
+  if (subtitulo) subtitulo.textContent = detalle;
+}
+
+function ocultarCargaMapa() {
+  const indicador = document.getElementById('mapLoading');
+  if (indicador) indicador.classList.add('oculto');
+}
+
+function mostrarErrorCarga(mensaje) {
+  const indicador = document.getElementById('mapLoading');
+  if (!indicador) return;
+  indicador.classList.remove('oculto');
+  indicador.classList.add('error');
+  actualizarCargaMapa('No fue posible cargar todos los componentes', mensaje);
+}
 
     const map = L.map('map').setView([23.6345, -102.5528], 6);
     // Capas separadas
@@ -708,6 +784,33 @@ async function marcarAtendido(reporteId) {
   alert("Incidente actualizado como Atendido.");
 }
 
+function crearMarcadorPorTipo(lat, lon, tipo, popupContenido, opciones = {}) {
+  const tipoNormalizado = normalizarTipo(tipo);
+  if (tipoNormalizado === "cierredecirculacion") {
+    const iconoTriangulo = L.divIcon({
+      className: "marcador-cierre-circulacion",
+      html: `<svg width="22" height="22" viewBox="0 0 24 24" aria-label="Cierre de circulación"><path d="M12 2.5 L22 21 H2 Z" fill="#D6A62C" stroke="#76580D" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 8 V14" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17.2" r="1.2" fill="#ffffff"/></svg>`,
+      iconSize: [22, 22], iconAnchor: [11, 11], popupAnchor: [0, -10]
+    });
+    return L.marker([lat, lon], { icon: iconoTriangulo, zIndexOffset: 500 })
+      .bindPopup(popupContenido);
+  }
+  const colores = {
+    atropellamiento: { color: "#e74c3c", fillColor: "#f1948a" },
+    choque: { color: "#2980b9", fillColor: "#85c1e9" },
+    volcadura: { color: "#8e44ad", fillColor: "#d2b4de" },
+    derrape: { color: "#f39c12", fillColor: "#f9e79f" },
+    caidapasajero: { color: "#27ae60", fillColor: "#a9dfbf" },
+    otro: { color: "#7f8c8d", fillColor: "#d5d8dc" }
+  };
+  const estilo = colores[tipoNormalizado] || colores.otro;
+  return L.circleMarker([lat, lon], {
+    radius: opciones.radius || 6, color: estilo.color,
+    fillColor: estilo.fillColor, fillOpacity: opciones.fillOpacity ?? 0.9,
+    weight: opciones.weight || 2
+  }).bindPopup(popupContenido);
+}
+
 function pintarFiltros(datos) {
 
   // Limpiar capas
@@ -726,7 +829,7 @@ function pintarFiltros(datos) {
 
     if (!isNaN(lat) && !isNaN(lon)) {
 
-      const tipo = incidente.tipohecho?.toLowerCase().replace(/\s/g,'') || "otro";
+      const tipo = normalizarTipo(incidente.tipohecho);
 
       const colores = {
         atropellamiento: { color:"#e74c3c", fillColor:"#f1948a" },
@@ -779,12 +882,15 @@ else {
 const popupContenido = `
 <div style="font-weight:700;font-size:15px;padding:6px 8px;margin-bottom:7px;border-radius:5px;background:${(incidente.estatus || (incidente.tiempoReal ? 'Activo' : 'Histórico')) === 'Atendido' ? '#dff3e4;color:#176b35' : (incidente.tiempoReal ? '#fde8e7;color:#a12622' : '#e8edf2;color:#43515e')};">ESTATUS: ${escaparHTML(incidente.estatus || (incidente.tiempoReal ? 'Activo' : 'Histórico')).toUpperCase()}</div>
 <b>${incidente.tipohecho || 'SIN TIPO'}</b><br>
-📄 Dictamen: ${incidente.dictamen_no || 'N/D'}<br>
+📄 Folio: ${incidente.folio_centro_sict || incidente.dictamen_no || 'N/D'}<br>
 📅 Fecha: ${incidente.fecha || 'N/D'}<br>
 🕒 Hora del incidente: ${incidente.hora || 'N/D'}<br>
 🕘 Atención: ${incidente.fecha_hora_atencion ? new Date(incidente.fecha_hora_atencion).toLocaleString('es-MX') : 'Pendiente'}<br>
 ⚠️ Material peligroso: ${incidente.material_peligroso === true ? (incidente.material_peligroso_tipo ? escaparHTML(String(incidente.material_peligroso_tipo).replace(/^Clase\s*\d+\s*[-–—:]\s*/i, '')) + (incidente.material_peligroso_detalle ? ' — ' + escaparHTML(incidente.material_peligroso_detalle) : '') : 'No especificado') : 'No'}<br>
 📍 ${incidente.estado || ''} - ${incidente.municipio || ''}<br>
+${incidente.carretera ? `🛣️ Carretera: ${escaparHTML(incidente.carretera)}<br>` : ''}
+${incidente.tramo ? `📍 Tramo: ${escaparHTML(incidente.tramo)}<br>` : ''}
+${incidente.km ? `Kilómetro: ${escaparHTML(incidente.km)}<br>` : ''}
 👮 Supervisó: ${incidente.instancia || 'N/D'}<br>
 🚗 Vehículos involucrados: ${incidente.vehiculos ?? 0}<br>
 🤕 Heridos: ${incidente.heridos ?? 0}<br>
@@ -794,15 +900,7 @@ ${(incidente.estatus || (incidente.tiempoReal ? 'Activo' : 'Histórico')) === 'A
 <br>${imagenHTML}
 `;
 
-      L.circleMarker([lat, lon], {
-        radius: 6,
-        color: estilo.color,
-        fillColor: estilo.fillColor,
-        fillOpacity: 1,
-        weight: 2
-      })
-      .bindPopup(popupContenido)
-      .addTo(capaDestino);
+      crearMarcadorPorTipo(lat, lon, incidente.tipohecho, popupContenido).addTo(capaDestino);
 
     }
 
@@ -970,6 +1068,7 @@ async function cargarActuales(){
           hora: incidente.hora,
 
           dictamen_no: incidente.dictamen_no,
+          folio_centro_sict: incidente.folio_centro_sict,
           id: incidente.id,
           estatus: incidente.estatus || "Activo",
           fecha_hora_incidente: incidente.fecha_hora_incidente,
@@ -987,6 +1086,10 @@ async function cargarActuales(){
           fallecidos: incidente.fallecidos,
 
           causa: incidente.causa,
+          carretera: incidente.carretera,
+          tramo: incidente.tramo,
+          km: incidente.km || incidente.kilometro,
+          observaciones: incidente.observaciones_servicio,
 
           foto: incidente.foto_url,
 
@@ -997,24 +1100,12 @@ async function cargarActuales(){
         // MARCADOR
         // =========================
 
-        L.circleMarker(
-          [parseFloat(lat), parseFloat(lon)],
-          {
-            radius: 6,
-            color: "#ffffff",
-            weight: 1,
-            fillColor: "#e74c3c",
-            fillOpacity: 0.9
-          }
-        )
-        .addTo(capaTiempoReal)
-
-        .bindPopup(`
+        crearMarcadorPorTipo(parseFloat(lat), parseFloat(lon), incidente.tipo_hecho, `
 
 <div style="font-weight:700;font-size:15px;padding:6px 8px;margin-bottom:7px;border-radius:5px;background:${(incidente.estatus || (incidente.tiempoReal ? 'Activo' : 'Histórico')) === 'Atendido' ? '#dff3e4;color:#176b35' : (incidente.tiempoReal ? '#fde8e7;color:#a12622' : '#e8edf2;color:#43515e')};">ESTATUS: ${escaparHTML(incidente.estatus || (incidente.tiempoReal ? 'Activo' : 'Histórico')).toUpperCase()}</div>
 <b>${incidente.tipo_hecho || 'SIN TIPO'}</b><br>
 
-📄 Dictamen: ${incidente.dictamen_no || 'N/D'}<br>
+📄 Folio: ${incidente.folio_centro_sict || incidente.dictamen_no || 'N/D'}<br>
 
 📅 Fecha: ${incidente.fecha || 'N/D'}<br>
 
@@ -1023,6 +1114,10 @@ async function cargarActuales(){
 ⚠️ Material peligroso: ${incidente.material_peligroso === true ? (incidente.material_peligroso_tipo ? escaparHTML(String(incidente.material_peligroso_tipo).replace(/^Clase\s*\d+\s*[-–—:]\s*/i, '')) + (incidente.material_peligroso_detalle ? ' — ' + escaparHTML(incidente.material_peligroso_detalle) : '') : 'No especificado') : 'No'}<br>
 
 📍 ${incidente.estado || ''} - ${incidente.municipio || ''}<br>
+${incidente.carretera ? `🛣️ Carretera: ${escaparHTML(incidente.carretera)}<br>` : ''}
+${incidente.tramo ? `📍 Tramo: ${escaparHTML(incidente.tramo)}<br>` : ''}
+${(incidente.km || incidente.kilometro) ? `Kilómetro: ${escaparHTML(incidente.km || incidente.kilometro)}<br>` : ''}
+${incidente.observaciones_servicio ? `📝 Observaciones: ${escaparHTML(incidente.observaciones_servicio)}<br>` : ''}
 
 👮 Supervisó: ${incidente.instancia || 'N/D'}<br>
 
@@ -1041,7 +1136,7 @@ ${incidente.foto_url
            style="width:100%; max-width:250px; margin-top:8px; cursor:pointer;">`
   : ""}
 
-        `);
+        `).addTo(capaTiempoReal);
 
       }
 
@@ -1115,28 +1210,10 @@ function pintarIncidentes(datos){
 
     if (!isNaN(lat) && !isNaN(lon)) {
 
-      const tipo = incidente.tipohecho?.toLowerCase().replace(/\s/g,'') || "otro";
-
-      const colores = {
-        atropellamiento: "#e74c3c",
-        choque: "#2980b9",
-        volcadura: "#8e44ad",
-        derrape: "#f39c12",
-        caidapasajero: "#27ae60",
-        otro: "#7f8c8d"
-      };
-
-      const color = colores[tipo] || colores.otro;
-
-      L.circleMarker([lat, lon], {
-        radius:5,
-        color:"#ffffff",
-        weight:1,
-        fillColor:color,
-        fillOpacity:0.8
-      })
-      .addTo(capaHistoricos)
-      .bindPopup(`<b>${incidente.tipohecho || 'SIN TIPO'}</b>`);
+      crearMarcadorPorTipo(lat, lon, incidente.tipohecho,
+        `<b>${escaparHTML(incidente.tipohecho || 'SIN TIPO')}</b>` ,
+        { radius: 5, fillOpacity: 0.8, weight: 1 }
+      ).addTo(capaHistoricos);
 
     }
 
@@ -1246,6 +1323,7 @@ const canalRealtime = supabaseClient
         hora: incidente.hora,
 
         dictamen_no: incidente.dictamen_no,
+        folio_centro_sict: incidente.folio_centro_sict,
 
         municipio: incidente.municipio,
 
@@ -1256,6 +1334,10 @@ const canalRealtime = supabaseClient
         fallecidos: incidente.fallecidos,
 
         causa: incidente.causa,
+        carretera: incidente.carretera,
+        tramo: incidente.tramo,
+        km: incidente.km || incidente.kilometro,
+        observaciones: incidente.observaciones_servicio,
 
         foto: incidente.foto_url,
 
@@ -1276,80 +1358,17 @@ const canalRealtime = supabaseClient
       // COLOR POR TIPO
       // =========================
 
-      const tipo =
-      incidente.tipo_hecho
-      ?.toLowerCase()
-      .replace(/\s/g,'') || "otro";
-
-      const colores = {
-
-        atropellamiento: {
-          color: "#e74c3c",
-          fillColor: "#f1948a"
-        },
-
-        choque: {
-          color: "#2980b9",
-          fillColor: "#85c1e9"
-        },
-
-        volcadura: {
-          color: "#8e44ad",
-          fillColor: "#d2b4de"
-        },
-
-        derrape: {
-          color: "#f39c12",
-          fillColor: "#f9e79f"
-        },
-
-        caidapasajero: {
-          color: "#27ae60",
-          fillColor: "#a9dfbf"
-        },
-
-        otro: {
-          color: "#7f8c8d",
-          fillColor: "#d5d8dc"
-        }
-
-      };
-
-      const estilo = colores[tipo] || colores.otro;
-
       const lat = incidente.latitud;
       const lon = incidente.lng;
 
-      // =========================
-      // PINTAR EN MAPA
-      // =========================
-
+      // El tipo de incidente determina el símbolo: círculo o triángulo.
       if (lat && lon) {
-
-        L.circleMarker(
-
-          [parseFloat(lat), parseFloat(lon)],
-
-          {
-            radius: 6,
-
-            color: estilo.color,
-
-            fillColor: estilo.fillColor,
-
-            fillOpacity: 0.9
-          }
-
-        )
-
-        .addTo(capaTiempoReal)
-
-        .bindPopup(`
+        crearMarcadorPorTipo(parseFloat(lat), parseFloat(lon), incidente.tipo_hecho, `
 
 <b>${incidente.tipo_hecho || 'SIN TIPO'}</b><br>
 
 📄 Dictamen:
-${incidente.dictamen_no || 'N/D'}<br>
+${incidente.folio_centro_sict || incidente.dictamen_no || 'N/D'}<br>
 
 📅 Fecha:
 ${incidente.fecha || 'N/D'}<br>
@@ -1360,6 +1379,10 @@ ${incidente.hora || 'N/D'}<br>
 📍
 ${incidente.estado || ''} -
 ${incidente.municipio || ''}<br>
+${incidente.carretera ? `🛣️ Carretera: ${escaparHTML(incidente.carretera)}<br>` : ''}
+${incidente.tramo ? `📍 Tramo: ${escaparHTML(incidente.tramo)}<br>` : ''}
+${(incidente.km || incidente.kilometro) ? `Kilómetro: ${escaparHTML(incidente.km || incidente.kilometro)}<br>` : ''}
+${incidente.observaciones_servicio ? `📝 Observaciones: ${escaparHTML(incidente.observaciones_servicio)}<br>` : ''}
 
 🚗 Vehículos:
 ${incidente.num_vehiculos ?? 0}<br>
@@ -1378,7 +1401,7 @@ ${incidente.foto_url
            style="width:100%; max-width:250px; margin-top:8px; cursor:pointer;">`
   : ""}
 
-        `);
+        `).addTo(capaTiempoReal);
 
         console.log(
           "📍 Incidente pintado en el mapa:",
@@ -1406,14 +1429,14 @@ let chartEstados;
 
 // 1. Función para unificar nombres de incidentes (Crucial para que todo coincida)
 function normalizarTipo(tipo) {
-    let t = tipo?.toLowerCase() || "otro";
+    const t = (tipo || "").toString().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, "");
+    if (t.includes("cierre") && (t.includes("circulacion") || t.includes("vial"))) return "cierredecirculacion";
     if (t.includes("atrop")) return "atropellamiento";
     if (t.includes("choque")) return "choque";
     if (t.includes("volc")) return "volcadura";
     if (t.includes("derrape")) return "derrape";
     if (t.includes("caida")) return "caidapasajero";
     return "otro";
-    
 }
 
 // 2. Función Principal de Estadísticas
@@ -1426,7 +1449,7 @@ function mostrarEstadisticas(data) {
     // --- CONTEO POR TIPO ---
     const conteoTipos = {
         atropellamiento: 0, choque: 0, volcadura: 0,
-        derrape: 0, caidapasajero: 0, otro: 0
+        derrape: 0, caidapasajero: 0, cierredecirculacion: 0, otro: 0
     };
 
     data.forEach(i => {
@@ -1442,11 +1465,11 @@ function mostrarEstadisticas(data) {
     chartIncidentes = new Chart(ctxTipos, {
         type: 'bar',
         data: {
-            labels: ['Atropellamiento', 'Choque', 'Volcadura', 'Derrape', 'Caída Pasajero', 'Otro'],
+            labels: ['Atropellamiento', 'Choque', 'Volcadura', 'Derrape', 'Caída Pasajero', 'Cierre de circulación', 'Otro'],
             datasets: [{
                 label: 'Cantidad de incidentes',
                 data: Object.values(conteoTipos),
-                backgroundColor: ['#e74c3c', '#2980b9', '#8e44ad', '#f39c12', '#27ae60', '#7f8c8d'],
+                backgroundColor: ['#e74c3c', '#2980b9', '#8e44ad', '#f39c12', '#27ae60', '#D6A62C', '#7f8c8d'],
                 borderRadius: 6,
                 barThickness: 18
             }]
@@ -1473,7 +1496,7 @@ function mostrarEstadisticas(data) {
             onClick: (evt, elements) => {
                 if (elements.length > 0) {
                     const idx = elements[0].index;
-                    const labelsMap = ['atropellamiento', 'choque', 'volcadura', 'derrape', 'caidapasajero', 'otro'];
+                    const labelsMap = ['atropellamiento', 'choque', 'volcadura', 'derrape', 'caidapasajero', 'cierredecirculacion', 'otro'];
                     filtrarIncidentes(labelsMap[idx]);
                 }
             },
@@ -1733,15 +1756,27 @@ map.on('baselayerchange', function (e) {
 
 
 async function iniciarMapa(){
+  try {
+    actualizarCargaMapa('Cargando mapa e información…', 'Consultando los incidentes históricos y actuales.');
 
-  await cargarIncidentes();
-  await cargarActuales();
+    await cargarIncidentes();
+    actualizarCargaMapa('Cargando mapa e información…', 'Integrando los reportes recientes.');
 
-  pintarFiltros(incidentesTodos);
+    await cargarActuales();
 
-  llenarEstados();
-  mostrarEstadisticas(incidentesTodos);
+    pintarFiltros(incidentesTodos);
+    llenarEstados();
+    mostrarEstadisticas(incidentesTodos);
 
+    actualizarCargaMapa('Mapa listo', 'La información está disponible.');
+  } catch (error) {
+    console.error('Error durante la carga inicial del mapa:', error);
+    mostrarErrorCarga('Ocurrió un problema al preparar el mapa. Recarga la página; si continúa, revisa la consola.');
+    return;
+  }
+
+  // Oculta el indicador cuando terminó la carga de datos y la preparación del mapa.
+  ocultarCargaMapa();
 }
 
 iniciarMapa();
